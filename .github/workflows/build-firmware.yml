@@ -1,1 +1,107 @@
+name: Build Xray Lite for Xiaomi 4C
 
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_version:
+        description: "Stable OpenWrt 24.10 version"
+        required: true
+        default: "24.10.7"
+        type: string
+      xray_tag:
+        description: "Stable Xray-core tag"
+        required: true
+        default: "v26.5.9"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: xiaomi-4c-xray-lite
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Normalize line endings and restore executable permissions
+        run: |
+          # Files committed through GitHub's web uploader can arrive with
+          # Windows CRLF endings. BusyBox and Bash scripts in the firmware
+          # must use LF, so normalize before executing or packaging them.
+          find scripts files xray-lite -type f -exec sed -i 's/\r$//' {} +
+          chmod 0755 \
+            scripts/*.sh \
+            files/etc/init.d/xray-lite \
+            files/etc/uci-defaults/90-xray-lite \
+            files/usr/share/xray-lite/firewall.sh \
+            files/www/cgi-bin/xray-lite-api
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools \
+            python3-pyelftools rsync swig unzip zlib1g-dev file wget curl jq \
+            subversion mercurial libelf-dev zstd
+
+      - name: Install current Go toolchain
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Build firmware
+        env:
+          OPENWRT_VERSION: ${{ inputs.openwrt_version }}
+          XRAY_TAG: ${{ inputs.xray_tag }}
+        run: bash scripts/build.sh
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiaomi-4c-xray-lite-openwrt-${{ inputs.openwrt_version }}
+          path: build-output/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish experimental Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENWRT_VERSION: ${{ inputs.openwrt_version }}
+          XRAY_TAG: ${{ inputs.xray_tag }}
+        run: |
+          set -euo pipefail
+          SAFE_XRAY=${XRAY_TAG#v}
+          TAG="xray-lite-openwrt-${OPENWRT_VERSION}-xray-${SAFE_XRAY}"
+          NOTES=$(cat <<EOF
+          Experimental low-memory firmware for Xiaomi Mi Router 4C / R4CM.
+
+          - OpenWrt ${OPENWRT_VERSION}
+          - Xray ${XRAY_TAG}, reduced to VLESS + TLS over TCP, WebSocket and XHTTP
+          - Official lightweight LuCI interface, with original OpenWrt branding
+          - No Passwall2 and no boot-time Xray download
+          - Separate minimal Xray setup page at /xray-lite/
+          - Direct Xray setup link on the LuCI overview page
+
+          Read README.md before flashing. Do not use on other Xiaomi models.
+          EOF
+          )
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Xray Lite for Xiaomi 4C - OpenWrt ${OPENWRT_VERSION}" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
+          gh release upload "$TAG" build-output/* --clobber --repo "$GITHUB_REPOSITORY"
