@@ -1,0 +1,11 @@
+#!/bin/sh
+
+mkdir -p /etc/xray-lite
+chmod 0700 /etc/xray-lite
+/etc/init.d/xray-lite disable
+
+# Keep the in-memory log intentionally small on a 64 MB router.
+uci -q set system.@system[0].log_size='32'
+uci -q commit system
+
+exit 0

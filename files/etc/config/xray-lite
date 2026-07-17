@@ -1,0 +1,4 @@
+config xray-lite 'main'
+	option enabled '0'
+	option tcp_port '12345'
+	option dns_port '1053'

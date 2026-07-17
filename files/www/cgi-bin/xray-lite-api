@@ -1,0 +1,58 @@
+#!/bin/sh
+
+CONFIG=/etc/xray-lite/config.json
+TMP=/tmp/xray-lite-config.$$
+
+json_status() {
+	configured=false
+	running=false
+	enabled=false
+	[ -s "$CONFIG" ] && configured=true
+	pidof xray >/dev/null 2>&1 && running=true
+	[ "$(uci -q get xray-lite.main.enabled)" = "1" ] && enabled=true
+	available="$(awk '/MemAvailable:/ {print $2; exit}' /proc/meminfo)"
+	printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+	printf '{"configured":%s,"enabled":%s,"running":%s,"available_kb":%s}\n' \
+		"$configured" "$enabled" "$running" "${available:-0}"
+}
+
+error_response() {
+	printf 'Status: 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\n' "$1"
+	rm -f "$TMP"
+	exit 0
+}
+
+case "${REQUEST_METHOD:-GET}" in
+	GET)
+		json_status
+		;;
+	POST)
+		case "${CONTENT_LENGTH:-}" in
+			''|*[!0-9]*) error_response "Invalid request size" ;;
+		esac
+		[ "$CONTENT_LENGTH" -gt 0 ] && [ "$CONTENT_LENGTH" -le 16384 ] ||
+			error_response "Configuration is empty or too large"
+		umask 077
+		dd bs=1 count="$CONTENT_LENGTH" of="$TMP" 2>/dev/null
+		/usr/bin/xray run -test -config "$TMP" >/tmp/xray-lite-test.log 2>&1 ||
+			error_response "Xray rejected this configuration"
+		mkdir -p /etc/xray-lite
+		mv "$TMP" "$CONFIG"
+		chmod 0600 "$CONFIG"
+		uci set xray-lite.main.enabled='1'
+		uci commit xray-lite
+		/etc/init.d/xray-lite enable
+		/etc/init.d/xray-lite restart
+		printf 'Content-Type: application/json\r\n\r\n{"ok":true}\n'
+		;;
+	DELETE)
+		uci set xray-lite.main.enabled='0'
+		uci commit xray-lite
+		/etc/init.d/xray-lite disable
+		/etc/init.d/xray-lite stop
+		printf 'Content-Type: application/json\r\n\r\n{"ok":true}\n'
+		;;
+	*)
+		error_response "Unsupported method"
+		;;
+esac
