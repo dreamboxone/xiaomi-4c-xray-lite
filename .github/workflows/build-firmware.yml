@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       openwrt_version:
-        description: "Stable OpenWrt 24.10 version"
+        description: "Stable OpenWrt 25.12 version"
         required: true
-        default: "24.10.7"
+        default: "25.12.7"
         type: string
       xray_tag:
         description: "Stable Xray-core tag"

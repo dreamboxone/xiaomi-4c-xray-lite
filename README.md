@@ -47,7 +47,7 @@ Wi‑Fi و LAN را از Xray عبور دهد.
 فقط از فایل مخصوص دستگاه زیر استفاده کنید:
 
 ```text
-openwrt-24.10.7-ramips-mt76x8-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
+openwrt-25.12.7-ramips-mt76x8-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
 ```
 
 فایل‌های مربوط به Mi Router 4A، ‏4A Gigabit یا مدل‌های دیگر با این دستگاه
@@ -163,7 +163,7 @@ Download the latest experimental firmware from the
 Use only the image for this exact device:
 
 ```text
-openwrt-24.10.7-ramips-mt76x8-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
+openwrt-25.12.7-ramips-mt76x8-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
 ```
 
 Images for the Mi Router 4A, 4A Gigabit and other Xiaomi models are not

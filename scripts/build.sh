@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-OPENWRT_VERSION=${OPENWRT_VERSION:-24.10.7}
+OPENWRT_VERSION=${OPENWRT_VERSION:-25.12.7}
 XRAY_TAG=${XRAY_TAG:-v26.5.9}
 export GOTOOLCHAIN=${GOTOOLCHAIN:-go1.26.5}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
