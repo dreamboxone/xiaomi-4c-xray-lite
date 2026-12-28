@@ -1,0 +1,135 @@
+#!/bin/sh
+
+. /usr/share/libubox/jshn.sh
+
+config_dir=/etc/xray-lite
+config="$config_dir/config.json"
+state=/var/run/xray-lite
+service=/etc/init.d/xray-lite
+
+active_pid() {
+	local pid
+	read -r pid 2>/dev/null < "$state/ready" || return 1
+	case "$pid" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	kill -0 "$pid" 2>/dev/null || return 1
+	echo "$pid"
+}
+
+status() {
+	local running=0 enabled=0 configured=0
+	active_pid >/dev/null && running=1
+	[ "$(uci -q get xray-lite.main.enabled)" = 1 ] && enabled=1
+	[ -s "$config" ] && configured=1
+	json_init
+	json_add_boolean running "$running"
+	json_add_boolean enabled "$enabled"
+	json_add_boolean configured "$configured"
+	json_add_int available_kb "$(awk '/^MemAvailable:/ {print $2; found=1; exit} END {if (!found) print 0}' /proc/meminfo)"
+	json_dump
+}
+
+result() {
+	json_init
+	if [ "$#" -eq 0 ]; then
+		json_add_boolean ok 1
+	else
+		json_add_boolean ok 0
+		json_add_string error "$1"
+	fi
+	json_dump
+}
+
+set_enabled() {
+	uci -q set "xray-lite.main.enabled=$1" && uci -q commit xray-lite
+}
+
+save_config() {
+	local old_enabled old_pid pid error_message pending backup=''
+	mkdir -p "$config_dir" && chmod 0700 "$config_dir" || { result "Cannot open the configuration directory"; return; }
+	pending="$(mktemp "$config_dir/.pending.XXXXXX")" || { result "Cannot create a temporary configuration"; return; }
+	# The core reads the RPC object from stdin and writes only the validated link.
+	if ! GOMAXPROCS=1 GOMEMLIMIT=12MiB GOGC=50 /usr/bin/xray prepare > "$pending"; then
+		rm -f "$pending"
+		result "Invalid VLESS TLS link or unsupported transport options"
+		return
+	fi
+	old_enabled="$(uci -q get xray-lite.main.enabled)"
+	old_pid="$(active_pid)"
+	if [ "$old_enabled" = 1 ] && [ -n "$old_pid" ] && cmp -s "$config" "$pending"; then
+		rm -f "$pending"
+		result
+		return
+	fi
+	if [ -f "$config" ]; then
+		backup="$(mktemp "$config_dir/.previous.XXXXXX")"
+		if [ -z "$backup" ] || ! cp "$config" "$backup"; then
+			rm -f "$pending"
+			[ -z "$backup" ] || rm -f "$backup"
+			result "Cannot back up the current configuration"
+			return
+		fi
+	fi
+	if ! mv -f "$pending" "$config"; then
+		rm -f "$pending"
+		[ -z "$backup" ] || rm -f "$backup"
+		result "Cannot install the new configuration"
+		return
+	fi
+	if set_enabled 1 && "$service" enable >/dev/null && "$service" restart >/dev/null; then
+		for _ in 1 2 3 4 5 6 7 8; do
+			pid="$(active_pid)"
+			if [ -n "$pid" ] && [ "$pid" != "$old_pid" ]; then
+				[ -z "$backup" ] || rm -f "$backup"
+				result
+				return
+			fi
+			sleep 1
+		done
+	fi
+
+	error_message="The service failed to start. The previous configuration was restored."
+	if [ -n "$backup" ]; then
+		mv -f "$backup" "$config" || error_message="The service failed to start and its previous configuration could not be restored."
+	else
+		rm -f "$config"
+	fi
+	[ "$old_enabled" = 1 ] || old_enabled=0
+	if ! set_enabled "$old_enabled"; then
+		error_message="The service failed to start and its previous enabled state could not be restored."
+	fi
+	"$service" restart >/dev/null
+	result "$error_message"
+}
+
+disable() {
+	if set_enabled 0 && "$service" stop >/dev/null; then
+		result
+	else
+		result "The service could not be disabled"
+	fi
+}
+
+case "$1" in
+	list)
+		echo '{"status":{},"save":{"link":"String"},"disable":{}}'
+		;;
+	call)
+		case "$2" in
+			status) status ;;
+			save|disable)
+				umask 077
+				mkdir -p "$state" || { result "Cannot open runtime state"; exit 0; }
+				exec 9>"$state/config.lock"
+				flock -n 9 || { result "Another settings operation is in progress"; exit 0; }
+				case "$2" in
+					save) save_config ;;
+					disable) disable ;;
+				esac
+				;;
+			*) exit 1 ;;
+		esac
+		;;
+	*) exit 1 ;;
+esac

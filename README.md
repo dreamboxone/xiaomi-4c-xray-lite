@@ -19,11 +19,11 @@ Wi‑Fi و LAN را از Xray عبور دهد.
 - بدون دانلود Xray پس از هر بار روشن‌شدن روتر
 - پشتیبانی از `VLESS + TLS` روی `TCP/RAW`، `WebSocket` و `XHTTP`
 - هدایت خودکار ترافیک TCP کاربران Wi‑Fi و LAN
-- عبور DNS از اتصال Xray
+- هدایت درخواست‌های IPv4 به DNS عمومی از Xray و حفظ دسترسی به DNS محلی روتر
 - صفحه تنظیمات ساده فارسی و انگلیسی
 - راهنمای دسترسی به صفحه Xray در صفحه اصلی LuCI
 - راه‌اندازی با Paste کردن یک لینک `vless://`
-- نمایش وضعیت اتصال و میزان RAM آزاد
+- نمایش وضعیت سرویس و RAM در دسترس
 - راه‌اندازی مجدد خودکار Xray در صورت توقف سرویس
 - بدون GeoIP، GeoSite یا تفکیک ترافیک ایران
 
@@ -31,7 +31,8 @@ Wi‑Fi و LAN را از Xray عبور دهد.
 
 - فقط یک اتصال VLESS را می‌توان فعال کرد.
 - REALITY، XTLS Vision، VMess، Trojan و subscription فعلاً پشتیبانی نمی‌شوند.
-- پراکسی عمومی UDP در این نسخه فعال نیست.
+- IPv4 TCP در شبکهٔ پیش‌فرض `br-lan` از تونل عبور می‌کند. UDP غیر از DNS و پورت ۴۴۳ می‌تواند مستقیم عبور کند.
+- هنگام فعال‌بودن Xray، فوروارد IPv6 از `br-lan` مسدود می‌شود. DNS محلی، از جمله DNS خود روتر، از مسیر عادی خودش استفاده می‌کند.
 - UDP پورت ۴۴۳ مسدود می‌شود تا مرورگرها به‌جای QUIC از TCP استفاده کنند.
 - تماس صوتی، بازی آنلاین و بعضی برنامه‌های وابسته به UDP ممکن است کار نکنند.
 - اتصال مستقیم PPPoE در این نسخه پیش‌بینی نشده است؛ بهتر است مودم اینترنت را
@@ -46,7 +47,7 @@ Wi‑Fi و LAN را از Xray عبور دهد.
 فقط از فایل مخصوص دستگاه زیر استفاده کنید:
 
 ```text
-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
+openwrt-24.10.7-ramips-mt76x8-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
 ```
 
 فایل‌های مربوط به Mi Router 4A، ‏4A Gigabit یا مدل‌های دیگر با این دستگاه
@@ -85,9 +86,11 @@ xiaomi_mi-router-4c-squashfs-sysupgrade.bin
 http://192.168.1.1/xray-lite/
 ```
 
-4. لینک `VLESS + TLS` با نوع `TCP/RAW`، `WebSocket` یا `XHTTP` را در کادر وارد کنید.
-5. دکمه «ذخیره و اتصال» را بزنید.
-6. وضعیت اتصال و میزان حافظه آزاد را در همان صفحه بررسی کنید.
+4. وارد LuCI شوید. صفحهٔ Xray Lite از منوی Services هم در دسترس است.
+5. لینک `VLESS + TLS` با نوع `TCP/RAW`، `WebSocket` یا `XHTTP` را وارد کنید و «ذخیره و راه‌اندازی» را بزنید.
+6. عبارت «سرویس فعال است» یعنی Xray روی روتر آمادهٔ دریافت ترافیک است. دسترسی واقعی را با بازکردن یک سایت از دستگاه متصل بررسی کنید.
+
+تأیید گواهی TLS اجباری است. لینک‌های دارای `allowInsecure=true` یا تنظیمات سفارشی `extra` برای XHTTP پذیرفته نمی‌شوند.
 
 ## نکات پایداری
 
@@ -133,11 +136,11 @@ The firmware is optimized for the router's limited 16 MB flash and 64 MB RAM.
 - No Xray download after each reboot
 - `VLESS + TLS` over `TCP/RAW`, `WebSocket` and `XHTTP`
 - Automatic transparent routing for LAN and Wi‑Fi TCP traffic
-- DNS through the Xray connection
+- Public IPv4 DNS through Xray, with local resolvers left on their regular path
 - Small Persian and English configuration page
 - Direct Xray setup guidance on the main LuCI overview page
 - Setup by pasting one `vless://` link
-- Connection status and available-memory display
+- Local service status and available-memory display
 - Automatic Xray service restart
 - No Iran traffic separation, GeoIP or GeoSite databases
 
@@ -145,7 +148,8 @@ The firmware is optimized for the router's limited 16 MB flash and 64 MB RAM.
 
 - Only one VLESS connection can be active.
 - REALITY, XTLS Vision, VMess, Trojan and subscriptions are not currently supported.
-- General UDP proxying is not enabled.
+- The default `br-lan` network uses the tunnel for IPv4 TCP. UDP other than DNS and port 443 can travel directly.
+- While Xray is active, IPv6 forwarding from `br-lan` is blocked. Local DNS, including the router's resolver, keeps its regular upstream path.
 - UDP port 443 is blocked so browsers fall back from QUIC to TCP.
 - Voice calls, online games and UDP-dependent applications may not work.
 - Direct PPPoE is not included. The upstream modem should establish the
@@ -159,7 +163,7 @@ Download the latest experimental firmware from the
 Use only the image for this exact device:
 
 ```text
-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
+openwrt-24.10.7-ramips-mt76x8-xiaomi_mi-router-4c-squashfs-sysupgrade.bin
 ```
 
 Images for the Mi Router 4A, 4A Gigabit and other Xiaomi models are not
@@ -198,9 +202,23 @@ After OpenWrt boots successfully, install this project's image as a sysupgrade.
 http://192.168.1.1/xray-lite/
 ```
 
-4. Paste a `VLESS + TLS` link using `TCP/RAW`, `WebSocket` or `XHTTP`.
-5. Select **Save and connect**.
-6. Check the connection state and available memory on the same page.
+4. Sign in to LuCI. The Xray Lite page is also available under **Services**.
+5. Paste a `VLESS + TLS` link using `TCP/RAW`, `WebSocket` or `XHTTP` and use the save button.
+6. The status shows whether Xray is ready to receive traffic. Open a site from a connected client to check that the server connection works.
+
+TLS certificate verification is required. Links that request `allowInsecure=true` or custom XHTTP `extra` settings are rejected.
+
+## Local build
+
+On Ubuntu 24.04 x86-64, install the packages listed in the [firmware workflow](.github/workflows/build-firmware.yml) and Go 1.26.5, then run the following commands.
+
+```sh
+bash scripts/build.sh
+cd build-output
+sha256sum -c sha256sums
+```
+
+The build uses the official OpenWrt ImageBuilder and package repository. It validates the MIPS Xray binary with QEMU before creating the image and records the upstream versions, source commit, and package manifest alongside the firmware.
 
 ## Stability recommendations
 

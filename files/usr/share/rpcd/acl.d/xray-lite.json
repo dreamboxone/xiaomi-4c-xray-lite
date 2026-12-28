@@ -1,0 +1,7 @@
+{
+	"luci-app-xray-lite": {
+		"description": "View and manage Xray Lite",
+		"read": { "ubus": { "xray-lite": [ "status" ] } },
+		"write": { "ubus": { "xray-lite": [ "save", "disable" ] } }
+	}
+}

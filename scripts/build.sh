@@ -3,125 +3,80 @@ set -euo pipefail
 
 OPENWRT_VERSION=${OPENWRT_VERSION:-24.10.7}
 XRAY_TAG=${XRAY_TAG:-v26.5.9}
+export GOTOOLCHAIN=${GOTOOLCHAIN:-go1.26.5}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK="$ROOT/work"
-OPENWRT="$WORK/openwrt"
-XRAY="$WORK/xray-core"
+PROFILE=xiaomi_mi-router-4c
+TARGET=ramips/mt76x8
+IMAGE_PREFIX="openwrt-$OPENWRT_VERSION-ramips-mt76x8-$PROFILE"
+IMAGEBUILDER="openwrt-imagebuilder-$OPENWRT_VERSION-ramips-mt76x8.Linux-x86_64"
+DOWNLOAD_URL="https://downloads.openwrt.org/releases/$OPENWRT_VERSION/targets/$TARGET"
+mkdir -p "$ROOT/work" "$ROOT/build-output"
+WORK=$(mktemp -d "$ROOT/work/build.XXXXXX")
+echo "Build directory: $WORK"
 
-rm -rf "$WORK" "$ROOT/build-output"
-mkdir -p "$WORK" "$ROOT/build-output"
-
-git clone --depth 1 --branch "$XRAY_TAG" \
-  https://github.com/XTLS/Xray-core.git "$XRAY"
-cp "$ROOT/xray-lite/all.go" "$XRAY/main/distro/all/all.go"
+git clone --depth 1 --branch "$XRAY_TAG" https://github.com/XTLS/Xray-core.git "$WORK/xray-core"
+mkdir -p "$WORK/xray-core/main/lite"
+cp "$ROOT/xray-lite/main.go" "$WORK/xray-core/main/lite/main.go"
+(
+	cd "$WORK/xray-core"
+	CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat \
+		go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$WORK/xray" ./main/lite
+)
+file "$WORK/xray"
+file "$WORK/xray" | grep -Eq 'ELF 32-bit LSB.*MIPS.*statically linked'
+echo "Xray raw bytes: $(stat -c '%s' "$WORK/xray")"
+"$ROOT/scripts/test.sh" "$WORK/xray"
 
 (
-  cd "$XRAY"
-  CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat \
-    go build -trimpath -buildvcs=false \
-    -gcflags="-l=4" \
-    -ldflags="-s -w -buildid= -X github.com/xtls/xray-core/core.build=${XRAY_TAG#v}-lite" \
-    -o "$WORK/xray" ./main
+	cd "$WORK"
+	curl --fail --silent --show-error --retry 3 -O "$DOWNLOAD_URL/sha256sums"
+	curl --fail --silent --show-error --retry 3 -O "$DOWNLOAD_URL/$IMAGEBUILDER.tar.zst"
+	awk -v name="$IMAGEBUILDER.tar.zst" '$2 == name || $2 == "*" name' sha256sums > imagebuilder.sha256
+	test -s imagebuilder.sha256
+	sha256sum -c imagebuilder.sha256
+	tar --zstd -xf "$IMAGEBUILDER.tar.zst"
 )
 
-file "$WORK/xray"
-grep -qi 'MIPS' < <(file "$WORK/xray")
-XRAY_SIZE=$(stat -c '%s' "$WORK/xray")
-XRAY_GZIP_SIZE=$(gzip -9 -c "$WORK/xray" | wc -c)
-echo "Xray raw size: $XRAY_SIZE bytes"
-echo "Xray gzip estimate: $XRAY_GZIP_SIZE bytes"
-
-# Do not reject the uncompressed ELF based on the router's flash capacity.
-# OpenWrt stores files in compressed SquashFS. The actual sysupgrade image is
-# checked against the 15 MiB safety limit after the firmware is assembled.
-
-git clone --depth 1 --branch "v${OPENWRT_VERSION}" \
-  https://github.com/openwrt/openwrt.git "$OPENWRT"
-
-mkdir -p "$OPENWRT/files/usr/bin"
-cp -a "$ROOT/files/." "$OPENWRT/files/"
-install -m 0755 "$WORK/xray" "$OPENWRT/files/usr/bin/xray"
+cp -a "$ROOT/files" "$WORK/files"
+find "$WORK/files" -type d -exec chmod 0755 {} +
+find "$WORK/files" -type f -exec chmod 0644 {} +
+install -D -m 0755 "$WORK/xray" "$WORK/files/usr/bin/xray"
+install -D -m 0644 "$WORK/xray-core/LICENSE" "$WORK/files/usr/share/licenses/xray/LICENSE"
 chmod 0755 \
-  "$OPENWRT/files/etc/init.d/xray-lite" \
-  "$OPENWRT/files/etc/uci-defaults/90-xray-lite" \
-  "$OPENWRT/files/usr/share/xray-lite/firewall.sh" \
-  "$OPENWRT/files/www/cgi-bin/xray-lite-api"
+	"$WORK/files/etc/init.d/xray-lite" \
+	"$WORK/files/etc/uci-defaults/90-xray-lite" \
+	"$WORK/files/usr/libexec/rpcd/xray-lite" \
+	"$WORK/files/usr/share/xray-lite/"*.sh
 
-cd "$OPENWRT"
-./scripts/feeds update -a
-./scripts/feeds install -a
+# OpenWrt already supplies the kernel, drivers and root filesystem packages.
+PACKAGES='luci-base luci-mod-admin-full luci-theme-bootstrap uhttpd-mod-ubus ca-bundle flock'
+PACKAGES+=' -ppp -ppp-mod-pppoe -odhcp6c -odhcpd-ipv6only'
+make -C "$WORK/$IMAGEBUILDER" image PROFILE="$PROFILE" PACKAGES="$PACKAGES" FILES="$WORK/files" BIN_DIR="$WORK/images"
 
-# Write the package selection only after the feeds have been installed.
-# Otherwise the first defconfig pass treats LuCI package symbols as unknown
-# and silently removes them from .config.
-cat > .config <<'CONFIG'
-CONFIG_TARGET_ramips=y
-CONFIG_TARGET_ramips_mt76x8=y
-CONFIG_TARGET_ramips_mt76x8_DEVICE_xiaomi_mi-router-4c=y
-CONFIG_IMAGE_METADATA=y
-
-CONFIG_PACKAGE_uhttpd=y
-CONFIG_PACKAGE_uhttpd-mod-ubus=y
-CONFIG_PACKAGE_luci-base=y
-CONFIG_PACKAGE_luci-mod-admin-full=y
-CONFIG_PACKAGE_luci-theme-bootstrap=y
-CONFIG_PACKAGE_luci-app-firewall=y
-CONFIG_PACKAGE_rpcd-mod-rrdns=y
-CONFIG_PACKAGE_ca-bundle=y
-CONFIG_PACKAGE_firewall4=y
-CONFIG_PACKAGE_nftables-json=y
-CONFIG_PACKAGE_dnsmasq=y
-CONFIG_PACKAGE_wpad-basic-mbedtls=y
-
-# CONFIG_PACKAGE_ppp is not set
-# CONFIG_PACKAGE_ppp-mod-pppoe is not set
-# CONFIG_PACKAGE_odhcp6c is not set
-# CONFIG_PACKAGE_odhcpd-ipv6only is not set
-# CONFIG_PACKAGE_kmod-ipv6 is not set
-CONFIG
-
-make defconfig
-
-grep -q '^CONFIG_TARGET_ramips_mt76x8_DEVICE_xiaomi_mi-router-4c=y$' .config
-grep -E '^CONFIG_PACKAGE_(luci-base|luci-mod-admin-full|luci-theme-bootstrap|uhttpd-mod-ubus)=y$' .config
-for package in \
-  luci-base \
-  luci-mod-admin-full \
-  luci-theme-bootstrap \
-  uhttpd-mod-ubus
-do
-  grep -q "^CONFIG_PACKAGE_${package}=y$" .config || {
-    echo "ERROR: Required official LuCI component was not selected: ${package}" >&2
-    exit 1
-  }
-done
-
-make download -j"$(nproc)"
-make -j"$(nproc)" || make -j1 V=s
-
-OUT="$OPENWRT/bin/targets/ramips/mt76x8"
-IMAGE=$(find "$OUT" -maxdepth 1 -type f \
-  -name '*xiaomi_mi-router-4c*squashfs-sysupgrade.bin' -print -quit)
-test -n "$IMAGE" && test -s "$IMAGE"
-
-# Refuse to publish a sysupgrade image that OpenWrt cannot identify safely.
-METADATA=$(mktemp)
-"$OPENWRT/staging_dir/host/bin/fwtool" -i "$METADATA" "$IMAGE"
-test -s "$METADATA"
-grep -q '"supported_devices"' "$METADATA"
-echo "Firmware metadata:"
-cat "$METADATA"
-rm -f "$METADATA"
-
+IMAGE="$WORK/images/$IMAGE_PREFIX-squashfs-sysupgrade.bin"
+MANIFEST="$WORK/images/$IMAGE_PREFIX.manifest"
+test -s "$IMAGE"
+test -s "$MANIFEST"
+"$WORK/$IMAGEBUILDER/staging_dir/host/bin/fwtool" -i "$WORK/metadata.json" "$IMAGE"
+jq -e '.supported_devices | index("xiaomi,mi-router-4c") != null' "$WORK/metadata.json" >/dev/null
+# The Xiaomi 4C OpenWrt profile uses a 14976 KiB firmware partition.
 SIZE=$(stat -c '%s' "$IMAGE")
-echo "Firmware size: $SIZE bytes"
-test "$SIZE" -lt 15728640
+echo "Firmware bytes: $SIZE"
+test "$SIZE" -le $((14976 * 1024))
 
-cp "$IMAGE" "$ROOT/build-output/"
-cp "$OPENWRT/.config" "$ROOT/build-output/openwrt.config"
+cp "$IMAGE" "$MANIFEST" "$ROOT/build-output/"
 printf '%s\n' "$XRAY_TAG" > "$ROOT/build-output/XRAY_VERSION"
 printf '%s\n' "$OPENWRT_VERSION" > "$ROOT/build-output/OPENWRT_VERSION"
+{
+	printf 'OpenWrt ImageBuilder SHA-256: '
+	cut -d ' ' -f1 "$WORK/imagebuilder.sha256"
+	printf 'Xray source commit: '
+	git -C "$WORK/xray-core" rev-parse HEAD
+	printf 'Go: '
+	go version
+} > "$ROOT/build-output/BUILD_INFO"
 (
-  cd "$ROOT/build-output"
-  sha256sum *.bin > sha256sums
+	cd "$ROOT/build-output"
+	sha256sum "$(basename "$IMAGE")" > sha256sums
+	sha256sum -c sha256sums
 )

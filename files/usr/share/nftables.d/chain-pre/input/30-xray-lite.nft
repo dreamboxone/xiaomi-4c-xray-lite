@@ -1,0 +1,5 @@
+# Only accept traffic that Xray Lite deliberately redirected from the LAN.
+iifname != "br-lan" tcp dport { 1053, 12345 } drop
+iifname != "br-lan" udp dport 1053 drop
+tcp dport { 1053, 12345 } ct status & dnat == 0 drop
+udp dport 1053 ct status & dnat == 0 drop

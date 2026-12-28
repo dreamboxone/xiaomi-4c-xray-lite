@@ -1,0 +1,8 @@
+{
+	"admin/services/xray-lite": {
+		"title": "Xray Lite",
+		"order": 30,
+		"action": { "type": "view", "path": "xray-lite" },
+		"depends": { "acl": [ "luci-app-xray-lite" ] }
+	}
+}
