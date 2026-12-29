@@ -32,12 +32,45 @@ status() {
 
 result() {
 	json_init
+	if [ -n "${job:-}" ]; then
+		json_add_string job "$job"
+		json_add_boolean pending 0
+	fi
 	if [ "$#" -eq 0 ]; then
 		json_add_boolean ok 1
 	else
 		json_add_boolean ok 0
 		json_add_string error "$1"
 	fi
+	json_dump
+}
+
+queue_save() {
+	local request job
+	request="$(mktemp "$state/request.XXXXXX")" || { result "Cannot queue settings"; return; }
+	job="${request##*.}"
+	if ! head -c 16385 > "$request"; then
+		rm -f "$request"
+		result "Cannot read settings"
+		return
+	fi
+	json_init
+	json_add_boolean ok 1
+	json_add_boolean pending 1
+	json_add_string job "$job"
+	if ! json_dump > "$state/apply.next" || ! mv -f "$state/apply.next" "$state/apply.json"; then
+		rm -f "$request"
+		result "Cannot publish settings status"
+		return
+	fi
+	# The child holds the settings lock until it has published the result.
+	# Close the RPC pipes so rpcd can reply while the service starts.
+	(
+		trap '' HUP
+		save_config < "$request" > "$state/apply.next"
+		rm -f "$request"
+		mv -f "$state/apply.next" "$state/apply.json"
+	) </dev/null >/dev/null 2>&1 &
 	json_dump
 }
 
@@ -78,7 +111,8 @@ save_config() {
 		return
 	fi
 	if set_enabled 1 && "$service" enable >/dev/null && "$service" restart >/dev/null; then
-		for _ in 1 2 3 4 5 6 7 8; do
+		local elapsed=0
+		while [ "$elapsed" -lt 90 ]; do
 			pid="$(active_pid)"
 			if [ -n "$pid" ] && [ "$pid" != "$old_pid" ]; then
 				[ -z "$backup" ] || rm -f "$backup"
@@ -86,6 +120,7 @@ save_config() {
 				return
 			fi
 			sleep 1
+			elapsed=$((elapsed + 1))
 		done
 	fi
 
@@ -113,18 +148,19 @@ disable() {
 
 case "$1" in
 	list)
-		echo '{"status":{},"save":{"link":"String"},"disable":{}}'
+		echo '{"status":{},"apply_status":{},"save":{"link":"String"},"disable":{}}'
 		;;
 	call)
 		case "$2" in
 			status) status ;;
+			apply_status) cat "$state/apply.json" 2>/dev/null || echo '{}' ;;
 			save|disable)
 				umask 077
 				mkdir -p "$state" || { result "Cannot open runtime state"; exit 0; }
 				exec 9>"$state/config.lock"
 				flock -n 9 || { result "Another settings operation is in progress"; exit 0; }
 				case "$2" in
-					save) save_config ;;
+					save) queue_save ;;
 					disable) disable ;;
 				esac
 				;;

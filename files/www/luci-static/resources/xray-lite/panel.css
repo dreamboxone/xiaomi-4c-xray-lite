@@ -1,0 +1,64 @@
+@font-face {
+	font-family: Vazirmatn;
+	src: url("Vazirmatn-Regular.woff2") format("woff2");
+	font-weight: 400;
+	font-display: swap;
+}
+
+.xray-lite-panel {
+	max-inline-size: 46rem;
+	margin: 1.5rem auto;
+	padding: clamp(1rem, 3vw, 2rem);
+	border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+	border-block-start: 3px solid #228779;
+	border-radius: 0.8rem;
+	font-family: Vazirmatn, sans-serif;
+}
+
+.xray-lite-panel h2 {
+	margin-block-start: 0;
+	font-family: inherit;
+}
+
+.xray-lite-panel label {
+	display: block;
+	font-weight: 700;
+}
+
+.xray-lite-help {
+	margin-block: 0.2rem 0.6rem;
+}
+
+.xray-lite-status {
+	margin-block: 0 1.4rem;
+	padding: 0.65rem 0.85rem;
+	border-radius: 0.5rem;
+	border-inline-start: 3px solid #738095;
+	background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.xray-lite-status[data-state="running"] {
+	border-inline-start-color: #228779;
+}
+
+.xray-lite-status[data-state="busy"] {
+	border-inline-start-color: #c3902d;
+}
+
+.xray-lite-panel textarea {
+	inline-size: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	border-radius: 0.45rem;
+}
+
+.xray-lite-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.6rem;
+	margin-block-start: 1rem;
+}
+
+.xray-lite-panel button {
+	font-family: inherit;
+}
