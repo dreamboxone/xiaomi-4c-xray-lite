@@ -23,6 +23,7 @@
 .xray-lite-panel label {
 	display: block;
 	font-weight: 700;
+	margin-block-start: 1rem;
 }
 
 .xray-lite-help {
@@ -49,6 +50,13 @@
 	inline-size: 100%;
 	box-sizing: border-box;
 	resize: vertical;
+	border-radius: 0.45rem;
+}
+
+.xray-lite-panel select,
+.xray-lite-panel input {
+	inline-size: 100%;
+	box-sizing: border-box;
 	border-radius: 0.45rem;
 }
 
