@@ -169,14 +169,11 @@ func configFromLink(link string) (*core.Config, error) {
 	if h := q.Get("headerType"); h != "" && h != "none" {
 		return nil, errors.New("custom RAW headers are not supported")
 	}
-	if q.Get("extra") != "" {
-		return nil, errors.New("custom XHTTP extra settings are not supported")
-	}
 	return makeConfig(profile{
 		id: u.User.Username(), host: u.Hostname(), port: uint32(port),
 		network: q.Get("type"), serverName: first(q.Get("sni"), q.Get("serverName")),
 		fingerprint: q.Get("fp"), alpn: strings.Split(q.Get("alpn"), ","),
-		httpHost: q.Get("host"), path: q.Get("path"), mode: first(q.Get("mode"), q.Get("xhttpMode")),
+		httpHost: q.Get("host"), path: q.Get("path"), mode: first(q.Get("mode"), q.Get("xhttpMode")), extra: q.Get("extra"),
 	})
 }
 
@@ -243,9 +240,66 @@ func configFromLegacy(data []byte) (*core.Config, error) {
 }
 
 type profile struct {
-	id, host, network, serverName, fingerprint, httpHost, path, mode string
-	port                                                             uint32
-	alpn                                                             []string
+	id, host, network, serverName, fingerprint, httpHost, path, mode, extra string
+	port                                                                    uint32
+	alpn                                                                    []string
+}
+
+type xhttpOptions struct {
+	postBytes    *splithttp.RangeConfig
+	paddingBytes *splithttp.RangeConfig
+}
+
+func parseXHTTPExtra(value string) (xhttpOptions, error) {
+	var options xhttpOptions
+	if value == "" {
+		return options, nil
+	}
+	if len(value) > 1024 {
+		return options, errors.New("XHTTP extra is too large")
+	}
+	var extra struct {
+		ScMaxEachPostBytes string `json:"scMaxEachPostBytes"`
+		XPaddingBytes      string `json:"xPaddingBytes"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(value))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&extra) != nil || decoder.Decode(new(any)) != io.EOF {
+		return options, errors.New("XHTTP extra must contain only scMaxEachPostBytes and xPaddingBytes as strings")
+	}
+	var err error
+	if extra.ScMaxEachPostBytes != "" {
+		options.postBytes, err = parseRange(extra.ScMaxEachPostBytes, 1, 4*1024*1024)
+		if err != nil {
+			return options, errors.New("invalid XHTTP scMaxEachPostBytes (maximum 4 MiB)")
+		}
+	}
+	if extra.XPaddingBytes != "" {
+		options.paddingBytes, err = parseRange(extra.XPaddingBytes, 0, 4096)
+		if err != nil {
+			return options, errors.New("invalid XHTTP xPaddingBytes (maximum 4096)")
+		}
+	}
+	return options, nil
+}
+
+func parseRange(value string, minimum, maximum int64) (*splithttp.RangeConfig, error) {
+	parts := strings.Split(value, "-")
+	if len(parts) < 1 || len(parts) > 2 {
+		return nil, errors.New("invalid range")
+	}
+	from, err := strconv.ParseInt(parts[0], 10, 32)
+	if err != nil || from < minimum || from > maximum {
+		return nil, errors.New("invalid range start")
+	}
+	to := from
+	if len(parts) == 2 {
+		to, err = strconv.ParseInt(parts[1], 10, 32)
+		if err != nil || to < from || to > maximum {
+			return nil, errors.New("invalid range end")
+		}
+	}
+	return &splithttp.RangeConfig{From: int32(from), To: int32(to)}, nil
 }
 
 func first(values ...string) string {
@@ -286,6 +340,9 @@ func makeConfig(p profile) (*core.Config, error) {
 		SecurityType: tlsConfig.Type, SecuritySettings: []*serial.TypedMessage{tlsConfig},
 	}
 	path := first(p.path, "/")
+	if p.extra != "" && !strings.EqualFold(p.network, "xhttp") && !strings.EqualFold(p.network, "splithttp") {
+		return nil, errors.New("XHTTP extra requires type=xhttp")
+	}
 	switch strings.ToLower(p.network) {
 	case "", "tcp", "raw":
 		stream.ProtocolName = "tcp"
@@ -319,11 +376,16 @@ func makeConfig(p profile) (*core.Config, error) {
 		if !strings.HasPrefix(path, "/") {
 			return nil, errors.New("invalid XHTTP path")
 		}
+		xhttpOptions, err := parseXHTTPExtra(p.extra)
+		if err != nil {
+			return nil, err
+		}
 		stream.ProtocolName = "splithttp"
 		stream.TransportSettings = []*internet.TransportConfig{{
 			ProtocolName: stream.ProtocolName,
 			Settings: serial.ToTypedMessage(&splithttp.Config{
 				Host: p.httpHost, Path: path, Mode: mode,
+				ScMaxEachPostBytes: xhttpOptions.postBytes, XPaddingBytes: xhttpOptions.paddingBytes,
 				XPaddingKey: "x_padding", XPaddingHeader: "X-Padding",
 				XPaddingPlacement: "queryInHeader", XPaddingMethod: "repeat-x",
 				UplinkHTTPMethod: "POST", UplinkDataPlacement: splithttp.PlacementAuto,

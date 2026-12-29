@@ -119,7 +119,7 @@ set_enabled() {
 }
 
 save_config() {
-	local old_enabled old_pid pid error_message pending backup='' new_profile='' name='' request file
+	local old_enabled old_pid pid error_message pending backup='' new_profile='' name='' request file reason
 	mkdir -p "$config_dir" && chmod 0700 "$config_dir" || { result "Cannot open the configuration directory"; return; }
 	pending="$(mktemp "$config_dir/.pending.XXXXXX")" || { result "Cannot create a temporary configuration"; return; }
 	if [ -n "${1:-}" ]; then
@@ -134,11 +134,13 @@ save_config() {
 		fi
 	fi
 	# The core reads the RPC object from stdin and writes only the validated link.
-	if [ -z "${1:-}" ] && ! printf '%s' "$request" | GOMAXPROCS=1 GOMEMLIMIT=12MiB GOGC=50 /usr/bin/xray prepare > "$pending"; then
-		rm -f "$pending"
-		result "Invalid VLESS TLS link or unsupported transport options"
+	if [ -z "${1:-}" ] && ! printf '%s' "$request" | GOMAXPROCS=1 GOMEMLIMIT=12MiB GOGC=50 /usr/bin/xray prepare > "$pending" 2> "$pending.error"; then
+		reason="$(head -n 1 "$pending.error" | cut -c 1-160)"
+		rm -f "$pending" "$pending.error"
+		result "${reason:-Invalid VLESS TLS link or unsupported transport options}"
 		return
 	fi
+	rm -f "$pending.error"
 	if [ -z "${1:-}" ]; then
 		init_profiles || { rm -f "$pending"; result "Cannot open saved profiles"; return; }
 		for file in "$profiles"/p.*; do

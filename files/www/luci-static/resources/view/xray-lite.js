@@ -67,9 +67,9 @@ return view.extend({
 		const renderStatus = function(state) {
 			const service = state.running ? 'سرویس فعال است' :
 				state.enabled ? 'سرویس در حال اجرا نیست' : 'سرویس خاموش است';
-			const memory = (state.available_kb / 1024).toFixed(1);
+			const memory = new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(state.available_kb / 1024);
 			status.dataset.state = state.running ? 'running' : 'idle';
-			status.textContent = service + ' · حافظهٔ در دسترس: ' + memory + ' MiB';
+			status.textContent = service + ' · حافظه در دسترس: ' + memory + ' مگابایت';
 		};
 
 		const refresh = async function() {
@@ -138,10 +138,10 @@ return view.extend({
 			E('link', { rel: 'stylesheet', href: L.resource('xray-lite/panel.css') }),
 			E('h2', {}, 'تنظیمات Xray Lite'),
 			status,
-			E('label', { for: 'xray-lite-profile' }, 'اتصال‌های ذخیره‌شده'),
+			E('label', { for: 'xray-lite-profile' }, 'کانفیگ ذخیره شده'),
 			profileSelect,
 			E('div', { class: 'xray-lite-actions' }, [ activateButton, removeButton ]),
-			E('label', { for: 'xray-lite-name' }, 'نام اتصال تازه'),
+			E('label', { for: 'xray-lite-name' }, 'نام کانفیگ جدید'),
 			name,
 			E('label', { for: 'xray-lite-link' }, 'لینک VLESS + TLS'),
 			E('p', { class: 'xray-lite-help' }, 'برای RAW، WebSocket یا XHTTP'),

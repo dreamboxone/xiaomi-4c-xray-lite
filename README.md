@@ -92,7 +92,7 @@ http://192.168.1.1/xray-lite/
 6. برای نگهداری چند اتصال، به هر لینک نام بدهید. از فهرست اتصال‌های ذخیره‌شده می‌توانید اتصال دلخواه را فعال کنید. برای حذف اتصال انتخاب‌شده، ابتدا اتصال دیگری را فعال کنید.
 6. عبارت «سرویس فعال است» یعنی Xray روی روتر آمادهٔ دریافت ترافیک است. دسترسی واقعی را با بازکردن یک سایت از دستگاه متصل بررسی کنید.
 
-تأیید گواهی TLS اجباری است. لینک‌های دارای `allowInsecure=true` یا تنظیمات سفارشی `extra` برای XHTTP پذیرفته نمی‌شوند.
+تأیید گواهی TLS اجباری است و `allowInsecure=true` پذیرفته نمی‌شود. در `extra` مربوط به XHTTP، گزینه‌های `scMaxEachPostBytes` (تا ۴ مگابایت) و `xPaddingBytes` (تا ۴۰۹۶ بایت) پشتیبانی می‌شوند.
 
 ## نکات پایداری
 
@@ -208,7 +208,7 @@ http://192.168.1.1/xray-lite/
 5. Paste a `VLESS + TLS` link using `TCP/RAW`, `WebSocket` or `XHTTP` and use the save button.
 6. The status shows whether Xray is ready to receive traffic. Open a site from a connected client to check that the server connection works.
 
-TLS certificate verification is required. Links that request `allowInsecure=true` or custom XHTTP `extra` settings are rejected.
+TLS certificate verification is required, so `allowInsecure=true` is rejected. XHTTP `extra` supports `scMaxEachPostBytes` (up to 4 MiB) and `xPaddingBytes` (up to 4096 bytes).
 
 ## Local build
 

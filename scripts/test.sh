@@ -55,6 +55,11 @@ for query in 'type=raw' 'type=ws&path=%2Fstream%3Fed%3D128' 'type=xhttp&path=%2F
 	rm -f "$TMP/listening"
 done
 
+printf '{"link":"%s"}\n' \
+	'vless://12345678-1234-4234-8234-123456789abc@example.com:443?encryption=none&security=tls&sni=example.com&alpn=h2%2Chttp%2F1.1%2Ch3&type=xhttp&host=example.com&path=%2Fsoft98&mode=auto&extra=%7B%22scMaxEachPostBytes%22%3A%221000000%22%2C%22xPaddingBytes%22%3A%22100-1000%22%7D#443' \
+	| qemu-mipsel "$BIN" prepare > "$TMP/config.12345"
+qemu-mipsel "$BIN" run -test -config "$TMP/config.12345"
+
 cat > "$TMP/config.12345" <<'JSON'
 {
   "outbounds": [{
@@ -70,7 +75,7 @@ cat > "$TMP/config.12345" <<'JSON'
 JSON
 qemu-mipsel "$BIN" run -test -config "$TMP/config.12345"
 
-for invalid in 'allowInsecure=1' 'flow=xtls-rprx-vision' 'type=grpc' 'type=xhttp&mode=invalid'; do
+for invalid in 'allowInsecure=1' 'flow=xtls-rprx-vision' 'type=grpc' 'type=xhttp&mode=invalid' 'type=xhttp&extra=%7B%22xPaddingBytes%22%3A%221-999999%22%7D'; do
 	if printf '{"link":"%s&%s"}\n' "$BASE" "$invalid" | qemu-mipsel "$BIN" prepare; then
 		echo "Accepted unsupported setting: $invalid" >&2
 		exit 1
