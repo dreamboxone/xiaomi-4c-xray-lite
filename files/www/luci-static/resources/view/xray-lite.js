@@ -67,7 +67,7 @@ return view.extend({
 		const renderStatus = function(state) {
 			const service = state.running ? 'سرویس فعال است' :
 				state.enabled ? 'سرویس در حال اجرا نیست' : 'سرویس خاموش است';
-			const memory = new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(state.available_kb / 1024);
+			const memory = new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(state.available_kb * 1024 / 1000000);
 			status.dataset.state = state.running ? 'running' : 'idle';
 			status.textContent = service + ' · حافظه در دسترس: ' + memory + ' مگابایت';
 		};
